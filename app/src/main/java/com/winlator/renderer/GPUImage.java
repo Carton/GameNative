@@ -29,6 +29,8 @@ public class GPUImage extends Texture {
         }
     }
 
+    private static final short HAL_PIXEL_FORMAT_BGRA_8888 = 5;
+
     public GPUImage(int socketFd) {
         hardwareBufferPtr = hardwareBufferFromSocket(socketFd);
         if (hardwareBufferPtr != 0) {
@@ -37,11 +39,19 @@ public class GPUImage extends Texture {
                 System.err.println("Error: Failed to lock hardware buffer");
                 destroyHardwareBuffer(hardwareBufferPtr);
                 hardwareBufferPtr = 0;
+            } else {
+                // AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM is 1, HAL_PIXEL_FORMAT_BGRA_8888 is 5.
+                // DXVK often exports RGBA8888 buffers but writes BGRA data into them.
+                // If the hardware buffer is not natively recognized by EGL as BGRA, 
+                // we must swizzle the color channels in the shader when rendering it directly via EGLImageKHR.
+                short format = getHardwareBufferFormat(hardwareBufferPtr);
+                if (format != HAL_PIXEL_FORMAT_BGRA_8888) {
+                    setNeedsSwizzle(true);
+                }
             }
         } else {
             System.err.println("Error: Failed to create hardware buffer");
         }
-        setNeedsSwizzle(true);
     }
 
     @Override
@@ -112,6 +122,8 @@ public class GPUImage extends Texture {
     private native long createHardwareBuffer(short width, short height);
 
     private native void destroyHardwareBuffer(long hardwareBufferPtr);
+
+    private native short getHardwareBufferFormat(long hardwareBufferPtr);
 
     private native ByteBuffer lockHardwareBuffer(long hardwareBufferPtr);
 

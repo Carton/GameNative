@@ -139,6 +139,17 @@ Java_com_winlator_renderer_GPUImage_destroyHardwareBuffer(JNIEnv *env, jclass ob
     }
 }
 
+// JNI method to get the format of a hardware buffer
+JNIEXPORT jshort JNICALL
+Java_com_winlator_renderer_GPUImage_getHardwareBufferFormat(JNIEnv *env, jclass obj, jlong hardwareBufferPtr) {
+    AHardwareBuffer* hardwareBuffer = (AHardwareBuffer*)hardwareBufferPtr;
+    if (!hardwareBuffer) return 0;
+
+    AHardwareBuffer_Desc buffDesc;
+    AHardwareBuffer_describe(hardwareBuffer, &buffDesc);
+    return (jshort)buffDesc.format;
+}
+
 // JNI method to lock a hardware buffer
 JNIEXPORT jobject JNICALL
 Java_com_winlator_renderer_GPUImage_lockHardwareBuffer(JNIEnv *env, jclass obj, jlong hardwareBufferPtr) {
