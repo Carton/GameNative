@@ -2,9 +2,11 @@ package com.winlator.xserver;
 
 import android.util.SparseArray;
 
+import com.winlator.renderer.Texture;
 import com.winlator.xserver.events.Event;
 import com.winlator.xserver.events.PropertyNotify;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -34,6 +36,93 @@ public class Window extends XResource {
     private final ArrayList<Window> children = new ArrayList<>();
     private final List<Window> immutableChildren = Collections.unmodifiableList(children);
     private final ArrayList<EventListener> eventListeners = new ArrayList<>();
+
+    // --- Present Flip Mode support ---
+    /** Context for a pending (currently displayed) present pixmap. */
+    public static class PendingPresent {
+        public final Pixmap pixmap;
+        public final int serial;
+        public final int idleFence;
+
+        public PendingPresent(Pixmap pixmap, int serial, int idleFence) {
+            this.pixmap = pixmap;
+            this.serial = serial;
+            this.idleFence = idleFence;
+        }
+    }
+
+    /** The currently mounted flip present (null if not in flip mode). */
+    private PendingPresent activePresent;
+    /** Original ByteBuffer data of window content before flip mount. */
+    private ByteBuffer originalData;
+    /** Original Texture of window content before flip mount. */
+    private Texture originalTexture;
+
+    /**
+     * Mount a new pixmap as the front buffer (zero-copy flip).
+     * Swaps the content Drawable's internal data/texture to point at the pixmap's resources.
+     * The previous activePresent's idleFence will be triggered (released) via the callback.
+     *
+     * @param pending  the new PendingPresent to mount
+     * @param releasePreviousCallback callback to trigger idle_fence + send IdleNotify for the previous present
+     */
+    public void mountFlipPresent(PendingPresent pending, Runnable releasePreviousCallback) {
+        Drawable contentDrawable = this.content;
+        if (contentDrawable == null) return;
+
+        synchronized (contentDrawable.renderLock) {
+            // Save original data/texture on first flip
+            if (originalData == null) {
+                originalData = contentDrawable.getData();
+                originalTexture = contentDrawable.getTexture();
+            }
+
+            // Release previous flip's pixmap (trigger its idle_fence)
+            if (activePresent != null && releasePreviousCallback != null) {
+                releasePreviousCallback.run();
+            }
+
+            // Swap content's internal pointers to the new pixmap's resources
+            contentDrawable.setData(pending.pixmap.drawable.getData());
+            contentDrawable.setTexture(pending.pixmap.drawable.getTexture());
+            contentDrawable.forceUpdate();
+
+            activePresent = pending;
+        }
+    }
+
+    /**
+     * Restore the window content's original data/texture buffers.
+     * Called when transitioning from Flip mode back to Copy mode.
+     *
+     * @param releasePreviousCallback callback to trigger idle_fence + send IdleNotify for the active present
+     */
+    public void restoreOriginalContentIfNeeded(Runnable releasePreviousCallback) {
+        Drawable contentDrawable = this.content;
+        if (contentDrawable == null || activePresent == null) return;
+
+        synchronized (contentDrawable.renderLock) {
+            // Release the currently mounted flip pixmap
+            if (releasePreviousCallback != null) {
+                releasePreviousCallback.run();
+            }
+
+            // Restore original buffers
+            if (originalData != null) {
+                contentDrawable.setData(originalData);
+                contentDrawable.setTexture(originalTexture);
+                originalData = null;
+                originalTexture = null;
+            }
+
+            activePresent = null;
+        }
+    }
+
+    /** Returns the currently active flip present, or null. */
+    public PendingPresent getActivePresent() {
+        return activePresent;
+    }
 
     public Window(int id, Drawable content, int x, int y, int width, int height, XClient originClient) {
         super(id);
@@ -90,6 +179,11 @@ public class Window extends XResource {
     }
 
     public void setContent(Drawable content) {
+        // If content is replaced (e.g. during resize), clear flip states 
+        // because the preserved buffers belong to the old drawable.
+        this.activePresent = null;
+        this.originalData = null;
+        this.originalTexture = null;
         this.content = content;
     }
 

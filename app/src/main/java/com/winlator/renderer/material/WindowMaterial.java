@@ -2,7 +2,7 @@ package com.winlator.renderer.material;
 
 public class WindowMaterial extends ShaderMaterial {
     public WindowMaterial() {
-        setUniformNames("xform", "viewSize", "texture");
+        setUniformNames("xform", "viewSize", "texture", "needsSwizzle");
     }
 
     @Override
@@ -27,10 +27,13 @@ public class WindowMaterial extends ShaderMaterial {
                 "precision mediump float;\n" +
 
                         "uniform sampler2D texture;\n" +
+                        "uniform float needsSwizzle;\n" +
                         "varying vec2 vUV;\n" +
 
                         "void main() {\n" +
-                        "gl_FragColor = vec4(texture2D(texture, vUV).rgb, 1.0);\n" +
+                        "vec4 color = texture2D(texture, vUV);\n" +
+                        "if (needsSwizzle > 0.5) gl_FragColor = vec4(color.b, color.g, color.r, 1.0);\n" +
+                        "else gl_FragColor = vec4(color.rgb, 1.0);\n" +
                         "}"
                 ;
     }

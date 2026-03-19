@@ -131,10 +131,38 @@ public class PresentExtension implements Extension {
         long ust = System.nanoTime() / 1000;
         long msc = ust / FAKE_INTERVAL;
 
-        synchronized (content.renderLock) {
-            content.copyArea((short)0, (short)0, xOff, yOff, pixmap.drawable.width, pixmap.drawable.height, pixmap.drawable);
-            sendIdleNotify(window, pixmap, serial, idleFence);
-            sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.COPY, ust, msc);
+        // Fast Path (Flip): zero-copy pointer swap when geometry matches exactly
+        boolean canFlip = (xOff == 0 && yOff == 0
+                && pixmap.drawable.width == content.width
+                && pixmap.drawable.height == content.height);
+
+        if (canFlip) {
+            // Build a callback that will release the PREVIOUS frame's pixmap
+            final Window.PendingPresent prevPresent = window.getActivePresent();
+            Runnable releasePrevious = (prevPresent != null) ? () -> {
+                sendIdleNotify(window, prevPresent.pixmap, prevPresent.serial, prevPresent.idleFence);
+            } : null;
+
+            // Mount new pixmap (swaps data/texture, triggers previous fence)
+            window.mountFlipPresent(
+                    new Window.PendingPresent(pixmap, serial, idleFence),
+                    releasePrevious);
+
+            sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.FLIP, ust, msc);
+        } else {
+            // Fallback (Copy): restore original content if previously in flip mode, then copy
+            final Window.PendingPresent prevPresent = window.getActivePresent();
+            if (prevPresent != null) {
+                window.restoreOriginalContentIfNeeded(() -> {
+                    sendIdleNotify(window, prevPresent.pixmap, prevPresent.serial, prevPresent.idleFence);
+                });
+            }
+
+            synchronized (content.renderLock) {
+                content.copyArea((short)0, (short)0, xOff, yOff, pixmap.drawable.width, pixmap.drawable.height, pixmap.drawable);
+                sendIdleNotify(window, pixmap, serial, idleFence);
+                sendCompleteNotify(window, serial, Kind.PIXMAP, Mode.COPY, ust, msc);
+            }
         }
     }
 

@@ -41,6 +41,7 @@ public class GPUImage extends Texture {
         } else {
             System.err.println("Error: Failed to create hardware buffer");
         }
+        setNeedsSwizzle(true);
     }
 
     @Override

@@ -17,6 +17,15 @@ public class Texture {
     private int format = GLES11Ext.GL_BGRA;
     protected byte unpackAlignment = 4;
     protected boolean needsUpdate = true;
+    private boolean needsSwizzle = false;
+
+    public boolean isNeedsSwizzle() {
+        return needsSwizzle;
+    }
+
+    public void setNeedsSwizzle(boolean needsSwizzle) {
+        this.needsSwizzle = needsSwizzle;
+    }
 
     protected void generateTextureId() {
         int[] textureIds = new int[1];
